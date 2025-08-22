@@ -1,0 +1,432 @@
+---
+title: "Final pro"
+author: "Duc Nguyen"
+date: "2025-07-29"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+### 1. Load dataset
+
+```{r}
+
+train <- read.csv("/Users/bebexmimi/Documents/Data mining II/Airline Passenger Satisfaction/train.csv")
+test <- read.csv("/Users/bebexmimi/Documents/Data mining II/Airline Passenger Satisfaction/test.csv")
+
+
+str(train)
+str(test)
+
+```
+
+```{r}
+head(train)
+```
+### 2. EDA 
+
+```{r}
+library(ggplot2)
+
+ggplot(train, aes(x = satisfaction, fill = satisfaction)) +
+  geom_bar() +
+  labs(title = "Distribution of Customer Satisfaction",
+       x = "Satisfaction Level",
+       y = "Number of Passengers") +
+  scale_fill_manual(values = c("skyblue", "orange")) +
+  theme_minimal()
+```
+
+```{R}
+library(corrplot)
+```
+
+```{r}
+train_cor1 <- cor(subset(train,select = c(Age,Flight.Distance,Departure.Delay.in.Minutes,Arrival.Delay.in.Minutes)))
+corrplot(train_cor1, na.label = " ", method="color", tl.col = "black", tl.cex = 1)
+```
+
+There is a strong positive correlation between arrival delay and departure delay. This means if a flight leaves late, it will probably arrive late too.
+
+
+```{R}
+library(dplyr)
+
+train_cor2 <- cor(select_if(subset(train, select=-c(Age,Flight.Distance,Departure.Delay.in.Minutes,Arrival.Delay.in.Minutes)), is.numeric))
+corrplot(train_cor2, na.label=" ",  tl.col="black", method="color")
+```
+
+Seat comfort, food and drink, and in-flight entertainment are positively correlated. Passengers who are happy with one of these things are usually happy with the others as well.
+
+WiFi service, online booking, and gate location also have positive correlations, showing that passengers who like one of these services tend to like the others.
+
+Cleanliness is positively related to gate location, food and drink, seat comfort, and in-flight entertainment, which means passengers who think the plane is clean also rate these other services higher.
+
+```{r}
+library(ggplot2)
+
+cols <- c("Inflight.wifi.service", "Departure.Arrival.time.convenient",
+          "Ease.of.Online.booking", "Gate.location", "Food.and.drink",
+          "Online.boarding", "Seat.comfort", "Inflight.entertainment",
+          "On.board.service", "Leg.room.service", "Baggage.handling",
+          "Checkin.service", "Inflight.service", "Cleanliness")
+
+for (col_name in cols) {
+  print(
+    ggplot(train, aes_string(x = paste0("factor(", col_name, ")"), fill = paste0("factor(", col_name, ")"))) +
+      geom_bar() +
+      labs(title = paste(col_name),
+           x = "Rating",
+           y = "Count") +
+      theme_minimal() +
+      theme(legend.position = "none") +
+      scale_fill_brewer(palette = "Blues")
+  )
+}
+
+
+```
+
+  1. High Ratings (4–5):
+
+Most service categories (e.g., Online boarding, Seat comfort, Inflight entertainment, Cleanliness) have a large concentration of ratings at levels 4 and 5.
+
+This suggests that passengers are generally satisfied with these services.
+
+  2. Moderate Ratings (2–3):
+
+Some categories such as Gate location, Ease of Online booking, and Food and drink show significant counts for rating 3, which may indicate areas with mixed customer satisfaction.
+
+  3. Low Ratings (0–1):
+
+Ratings of 0 and 1 are very few across all services.
+
+This shows that outright dissatisfaction is relatively rare.
+
+  4. Notable Service-Specific Insights:
+
+Inflight WiFi Service: Distribution leans slightly toward the middle (ratings 2–4), indicating an opportunity for improvement.
+
+Leg Room Service: While most passengers give high ratings (4–5), a noticeable portion rated it 2–3, possibly showing room for enhancement in comfort.
+
+Baggage Handling: Strong positive ratings (4–5) dominate, suggesting good performance.
+
+  * Conclusion:
+  
+Overall, passengers are mostly satisfied with airline services, but there are improvement opportunities in WiFi service, gate location, and legroom service, which show a broader spread across mid-level ratings (2–3).
+
+
+```{r}
+cat_cols <- c("Gender", "Customer.Type", "Type.of.Travel", "Class", "satisfaction")
+
+for (col_name in cat_cols) {
+  print(
+    ggplot(train, aes_string(x = paste0("factor(", col_name, ")"), fill = paste0("factor(", col_name, ")"))) +
+      geom_bar() +
+      labs(title = paste(col_name),
+           x = " ",
+           y = "Count") +
+      theme_minimal() +
+      theme(legend.position = "none") +
+      scale_fill_brewer(palette = "Blues")
+  )
+}
+```
+
+Gender: The gender ratio is almost balanced, with nearly equal numbers of male and female passengers.
+
+Customer Type: Loyal customers significantly outnumber disloyal customers, indicating a strong repeat passenger base.
+
+Satisfaction: Slightly more passengers are dissatisfied or neutral compared to satisfied passengers.
+
+Type of Travel: Business travelers are more than twice the number of personal travelers, which aligns with the fact that most passengers choose business class.
+
+
+### 3. Data Preprocessing
+
+From the training data, we need to prepare the dataset before building a model. Some categorical variables, including our target variable Satisfaction, must be converted into an appropriate format. We also have a few unnecessary columns, such as Unnamed:0 and id, that should be removed.
+
+```{r}
+library(skimr)
+
+skim(train)
+skim(test)
+
+```
+
+```{r}
+train$Arrival.Delay.in.Minutes[is.na(train$Arrival.Delay.in.Minutes)] <- 0
+test$Arrival.Delay.in.Minutes[is.na(test$Arrival.Delay.in.Minutes)] <- 0
+
+```
+
+```{r}
+encode_factors <- function(data, cols) {
+  for (col in cols) {
+    data[[col]] <- as.factor(data[[col]])
+  }
+  return(data)  
+}
+```
+
+```{r}
+categorical_cols <- c("Gender", "Customer.Type", "Type.of.Travel", "Class", "satisfaction")
+
+train <- encode_factors(train, categorical_cols)
+test  <- encode_factors(test, categorical_cols)
+
+```
+
+```{r}
+
+train <- train %>% select(-X, -id)
+test <- test %>% select(-X,-id)
+```
+
+
+```{r}
+library(caret)
+numeric_cols <- sapply(train, is.numeric)
+numeric_cols <- sapply(test, is.numeric)
+
+preproc <- preProcess(train[, numeric_cols], method = c("range"))
+train[, numeric_cols] <- predict(preproc, train[, numeric_cols])
+
+preproc <- preProcess(test[, numeric_cols], method = c("range"))
+test[, numeric_cols] <- predict(preproc, test[, numeric_cols])
+
+```
+
+```{r}
+head(train)
+```
+
+### 4. Model Evaluation
+
+
+```{R}
+library(randomForest) 
+library(lightgbm)     
+library(xgboost)
+```
+
+```{r}
+X_train <- train %>% select(-satisfaction)
+y_train <- train$satisfaction
+
+```
+
+#### 1. Logistic Regression
+
+```{r}
+set.seed(123)
+ctrl <- trainControl(method = "cv", number = 5, classProbs = TRUE, summaryFunction = twoClassSummary)
+
+levels(y_train) <- make.names(levels(y_train))
+
+lr_model <- train(
+  x = X_train,
+  y = y_train,
+  method = "glm",
+  family = "binomial",
+  metric = "ROC",      
+  trControl = ctrl
+)
+
+print(lr_model)
+
+```
+
+```{r}
+X_test <- test %>% select(-satisfaction)
+y_test <- test$satisfaction
+levels(y_test) <- make.names(levels(y_test))  
+
+```
+
+```{r}
+lr_pred_probs <- predict(lr_model, X_test, type = "prob")
+
+y_pred <- ifelse(lr_pred_probs[, "satisfied"] > 0.5, "satisfied", "neutral.or.dissatisfied")
+y_pred <- factor(y_pred, levels = levels(y_test))  
+lr_conf_mat <- confusionMatrix(y_pred, y_test)
+print(lr_conf_mat)
+```
+
+#### 2. Random Forest
+
+
+```{R}
+
+rf_model <- randomForest(x = X_train, y = y_train, ntree = 100, mtry = floor(sqrt(ncol(X_train))))
+
+print(rf_model)
+
+```
+
+```{r}
+rf_pred_probs <- predict(rf_model, X_test, type = "prob")
+
+rf_y_pred <- ifelse(rf_pred_probs[, "satisfied"] > 0.5, "satisfied", "neutral.or.dissatisfied")
+rf_y_pred <- factor(rf_y_pred, levels = levels(y_test))
+
+
+```
+
+```{r}
+rf_conf_mat <- confusionMatrix(rf_y_pred, y_test)
+print(rf_conf_mat)
+```
+
+#### 3. LightGBM
+
+```{r}
+params_lgb <- list(
+  colsample_bytree = 0.85,
+  max_depth = 15,
+  min_split_gain = 0.1,
+  num_iterations = 200,       
+  num_leaves = 50,
+  reg_alpha = 1.2,
+  reg_lambda = 1.2,
+  subsample = 0.95,
+  subsample_freq = 20,
+  objective = "binary",
+  metric = "auc"
+)
+
+```
+
+```{r}
+X_train_matrix <- as.matrix(X_train)
+y_train_num <- as.numeric(y_train) - 1
+
+X_test_matrix <- as.matrix(X_test)
+y_test_num <- as.numeric(y_test) - 1
+
+dtrain <- lgb.Dataset(data = X_train_matrix, label = y_train_num)
+
+```
+
+```{r}
+model_lgb <- lgb.train(
+  params = params_lgb,
+  data = dtrain,
+  nrounds = params_lgb$num_iterations,
+  verbose = 1
+)
+
+```
+
+```{r}
+lgb_pred_probs <- predict(model_lgb, X_test_matrix)
+y_pred <- ifelse(lgb_pred_probs > 0.5, 1, 0)
+
+y_pred <- factor(y_pred, levels = c(0,1), labels = levels(y_test))
+
+lgbm_conf_mat <- confusionMatrix(y_pred, y_test)
+print(lgbm_conf_mat)
+
+```
+
+#### 4. XGBoost
+
+```{r}
+X_train_matrix <- as.matrix(X_train)
+y_train_num <- as.numeric(y_train) - 1  
+
+X_test_matrix <- as.matrix(X_test)
+y_test_num <- as.numeric(y_test) - 1
+```
+
+
+
+```{r}
+params_xgb <- list(
+  objective = "binary:logistic",
+  eval_metric = "auc",
+  max_depth = 15,
+  eta = 0.1,            
+  colsample_bytree = 0.85,
+  min_split_loss = 0.1,  
+  reg_alpha = 1.2,
+  reg_lambda = 1.2
+)
+
+```
+
+```{r}
+X_train_matrix <- model.matrix(~ . - 1, data = X_train)
+X_test_matrix <- model.matrix(~ . - 1, data = X_test)
+
+dtrain <- xgb.DMatrix(data = X_train_matrix, label = y_train_num)
+dtest <- xgb.DMatrix(data = X_test_matrix, label = y_test_num)
+
+xgb_model <- xgb.train(
+  params = params_xgb,
+  data = dtrain,
+  nrounds = 200,
+  watchlist = list(train = dtrain, eval = dtest),
+  early_stopping_rounds = 20,
+  print_every_n = 10
+)
+
+```
+
+```{r}
+y_pred_probs <- predict(xgb_model, X_test_matrix)
+y_pred <- ifelse(y_pred_probs > 0.5, 1, 0)
+
+y_pred <- factor(y_pred, levels = c(0,1), labels = levels(y_test))
+
+xgb_conf_mat <- confusionMatrix(y_pred, y_test)
+print(xgb_conf_mat)
+```
+
+### 5. Model Comparison
+
+```{r}
+
+results <- data.frame(
+  Model = c("Logistic Regression", "Random Forest", "XGBoost", "LightGBM"),
+  Accuracy = c(
+    lr_conf_mat$overall["Accuracy"],
+    rf_conf_mat$overall["Accuracy"],
+    xgb_conf_mat$overall["Accuracy"],
+    lgbm_conf_mat$overall["Accuracy"]
+  ),
+  Sensitivity = c(
+    lr_conf_mat$byClass["Sensitivity"],
+    rf_conf_mat$byClass["Sensitivity"],
+    xgb_conf_mat$byClass["Sensitivity"],
+    lgbm_conf_mat$byClass["Sensitivity"]
+  ),
+  Specificity = c(
+    lr_conf_mat$byClass["Specificity"],
+    rf_conf_mat$byClass["Specificity"],
+    xgb_conf_mat$byClass["Specificity"],
+    lgbm_conf_mat$byClass["Specificity"]
+  )
+)
+
+print(results)
+
+```
+
+Logistic Regression: Good baseline model but clearly outperformed by tree-based models.
+
+Random Forest: Strong accuracy and balanced sensitivity/specificity, showing robust generalization.
+
+XGBoost: Best-performing model with the highest accuracy and specificity.
+
+LightGBM: Very competitive and slightly faster to train but marginally behind XGBoost.
+
+* Next Steps:
+
+Fine-tune hyperparameters (especially for XGBoost and LightGBM) to further improve performance.
+
+Explore feature importance to identify the most impactful service attributes.
+
+Consider deploying the best model for real-time prediction in a production environment
